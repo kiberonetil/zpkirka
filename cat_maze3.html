@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Кот и лабиринты</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; }
+  body {
+    font-family:'Segoe UI', Arial, sans-serif;
+    color:#fff; overflow-x:hidden; min-height:100vh;
+    background:linear-gradient(160deg,#2b1055,#7597de);
+    transition:background .6s;
+  }
+  body.sakura { background:linear-gradient(160deg,#ffd6e8,#ffeff6 60%,#ffc9dd); color:#5a2836; }
+  body.forest { background:linear-gradient(160deg,#0d1b2a,#1b263b 55%,#0a0f1d); color:#e8f0ff; }
+  button { font-family:inherit; cursor:pointer; border:none; }
+
+  /* ---------- фоновые частицы ---------- */
+  .ambient { position:fixed; inset:0; pointer-events:none; overflow:hidden; z-index:0; }
+  .ambient span { position:absolute; display:block; }
+  body.sakura .ambient span { background:radial-gradient(circle,#ff9ec2 30%,rgba(255,158,194,0) 70%); border-radius:50% 50% 50% 0; animation:fall linear infinite; }
+  body.forest .ambient span { background:radial-gradient(circle,#ffe97a 0%,rgba(255,233,122,0) 70%); border-radius:50%; box-shadow:0 0 12px 4px rgba(255,233,122,.55); animation:floaty ease-in-out infinite alternate; }
+  @keyframes fall { from{ transform:translateY(-6vh) rotate(0deg);} to{ transform:translateY(106vh) rotate(340deg);} }
+  @keyframes floaty { from{ transform:translate(0,0);} to{ transform:translate(30px,-40px);} }
+
+  .screen { position:relative; z-index:2; max-width:640px; margin:0 auto; padding:20px 16px 40px; display:none; }
+  .screen.active { display:block; }
+
+  /* ---------- меню локаций ---------- */
+  h1.logo { text-align:center; font-size:clamp(28px,7vw,44px); margin:18px 0 6px; text-shadow:0 2px 0 rgba(0,0,0,.15); }
+  .sub { text-align:center; opacity:.85; margin-bottom:22px; font-size:15px; }
+  .loc-cards { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .loc-card {
+    border-radius:22px; padding:26px 14px 20px; text-align:center; color:#fff;
+    box-shadow:0 10px 24px rgba(0,0,0,.28); transition:transform .15s, box-shadow .15s;
+  }
+  .loc-card:hover { transform:translateY(-4px); box-shadow:0 14px 28px rgba(0,0,0,.34); }
+  .loc-card .em { font-size:52px; }
+  .loc-card h2 { margin:10px 0 4px; font-size:22px; }
+  .loc-card p { font-size:13px; opacity:.9; }
+  .loc-card.sakura { background:linear-gradient(150deg,#ff7fae,#c94f86); }
+  .loc-card.forest { background:linear-gradient(150deg,#2f4858,#16222e); }
+  .bank-chip {
+    display:inline-flex; gap:8px; align-items:center; margin:14px auto 0; padding:8px 18px;
+    background:rgba(0,0,0,.25); border-radius:99px; font-weight:600; font-size:16px;
+  }
+  .center { text-align:center; }
+
+  /* ---------- выбор уровней ---------- */
+  .topbar { display:flex; align-items:center; gap:12px; margin:14px 0 18px; }
+  .back-btn {
+    background:rgba(0,0,0,.25); color:inherit; border-radius:12px; padding:10px 14px; font-size:16px;
+  }
+  .topbar h2 { font-size:24px; }
+  .lv-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:12px; }
+  .lv-card {
+    aspect-ratio:1; border-radius:18px; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    font-weight:700; font-size:22px; color:#fff; border:none;
+    box-shadow:0 6px 14px rgba(0,0,0,.25); transition:transform .12s; position:relative;
+  }
+  .lv-card:not(.locked):hover { transform:translateY(-3px); }
+  .lv-card.locked { filter:grayscale(1) brightness(.55); cursor:not-allowed; }
+  .lv-card .best { font-size:10px; font-weight:400; opacity:.9; margin-top:4px; }
+  .lv-card .done-mark { position:absolute; top:6px; right:8px; font-size:13px; }
+  body.sakura .lv-card { background:linear-gradient(150deg,#ff8fb5,#d1568f); }
+  body.forest  .lv-card { background:linear-gradient(150deg,#3c5a6e,#1d2b3a); }
+
+  /* ---------- игра ---------- */
+  .hud { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin:12px 0; }
+  .chip { background:rgba(0,0,0,.28); color:#fff; border-radius:99px; padding:7px 14px; font-size:15px; font-weight:600; white-space:nowrap; }
+  body.sakura .chip { background:rgba(122,30,64,.30); color:#5a1030; }
+  .maze-wrap { position:relative; margin:0 auto; width:fit-content; }
+  .maze-panel { position:relative; z-index:2; border-radius:18px; padding:10px; box-shadow:0 12px 30px rgba(0,0,0,.35); }
+  body.sakura .maze-panel { background:rgba(255,255,255,.55); }
+  body.forest  .maze-panel { background:rgba(10,16,28,.65); }
+  #maze { display:grid; }
+  .cell { position:relative; }
+  body.sakura .cell.floor { background:#fdf2f7; }
+  body.forest  .cell.floor { background:#1c2733; }
+  body.sakura .cell.wall { background:#8a4a63; border-radius:3px; }
+  body.forest  .cell.wall { background:#31424f; border-radius:3px; }
+  .cell::after { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:calc(var(--cs) * .8); line-height:1; }
+  .cell.player::after { content:'🐱'; z-index:3; }
+  .cell.exit::after { content:'🚪'; }
+  .cell.coin::after { content:''; width:46%; height:46%; margin:auto; inset:0; position:absolute; border-radius:50%;
+    background:radial-gradient(circle at 35% 30%,#fff6b0,#ffd23a 55%,#c98a00); box-shadow:0 0 6px 1px rgba(255,210,58,.8); animation:coinpulse 1.2s ease-in-out infinite; }
+  @keyframes coinpulse { 50%{ transform:scale(1.15);} }
+  .cell.spike::after { content:''; width:58%; height:52%; margin:auto; position:absolute; inset:0;
+    background:linear-gradient(180deg,#ff5252,#b71c1c); clip-path:polygon(50% 0,100% 100%,0 100%); filter:drop-shadow(0 1px 1px rgba(0,0,0,.4)); }
+  .cell.hurt { animation:hurtflash .35s; }
+  @keyframes hurtflash { 0%,100%{ box-shadow:none;} 50%{ box-shadow:inset 0 0 0 99px rgba(255,0,0,.55);} }
+
+  /* смешной кот за лабиринтом */
+  .peek-cat { position:absolute; z-index:1; font-size:clamp(70px,18vw,120px); filter:drop-shadow(0 6px 10px rgba(0,0,0,.3)); animation:peek 4s ease-in-out infinite; }
+  .peek-cat.bl { left:-38px; bottom:-30px; transform:rotate(-8deg); }
+  .peek-cat.tr { right:-34px; top:-34px; transform:rotate(10deg) scaleX(-1); }
+  .peek-cat.br { right:-36px; bottom:-26px; transform:rotate(6deg); animation-delay:1.2s; }
+  @keyframes peek { 0%,100%{ translate:0 6px;} 50%{ translate:0 -10px;} }
+
+  .dpad { display:grid; grid-template-columns:repeat(3,64px); grid-template-rows:repeat(2,64px); gap:8px; justify-content:center; margin:18px auto 0; }
+  .dpad button { border-radius:16px; background:rgba(0,0,0,.28); color:#fff; font-size:24px; }
+  .dpad button:active { background:rgba(255,255,255,.35); }
+  .dpad .up { grid-column:2; grid-row:1; } .dpad .left { grid-column:1; grid-row:2; }
+  .dpad .down { grid-column:2; grid-row:2; } .dpad .right { grid-column:3; grid-row:2; }
+  .hint { text-align:center; opacity:.75; font-size:13px; margin-top:14px; }
+  .game-actions { display:flex; gap:10px; justify-content:center; margin-top:10px; }
+  .ghost-btn { background:rgba(0,0,0,.22); color:inherit; border-radius:12px; padding:10px 16px; font-size:14px; }
+
+  /* ---------- оверлеи ---------- */
+  .overlay { position:fixed; inset:0; z-index:10; display:none; align-items:center; justify-content:center; background:rgba(20,10,30,.6); backdrop-filter:blur(4px); }
+  .overlay.show { display:flex; }
+  .modal { background:#fff; color:#333; border-radius:24px; padding:28px 26px; max-width:340px; width:92%; text-align:center; box-shadow:0 20px 50px rgba(0,0,0,.4); }
+  .modal .big { font-size:56px; }
+  .modal h2 { margin:8px 0 10px; font-size:24px; }
+  .modal .stats { display:flex; justify-content:center; gap:14px; margin:10px 0 18px; font-weight:600; }
+  .modal button { display:block; width:100%; margin-top:10px; padding:12px; border-radius:14px; font-size:16px; font-weight:600; }
+  .btn-main { background:linear-gradient(120deg,#ff7fae,#c94f86); color:#fff; }
+  .btn-mid { background:#eef1f6; color:#333; }
+</style>
+</head>
+<body>
+<div class="ambient" id="ambient"></div>
+
+<!-- ЭКРАН 1: ЛОКАЦИИ -->
+<div class="screen active" id="scr-menu">
+  <h1 class="logo">😹 Кот и лабиринты</h1>
+  <p class="sub">Собирай монетки, берегись шипов и найди выход!</p>
+  <div class="loc-cards">
+    <button class="loc-card sakura" onclick="openLevels('sakura')">
+      <div class="em">🌸</div><h2>Сакура</h2><p>10 уровней среди лепестков</p>
+    </button>
+    <button class="loc-card forest" onclick="openLevels('forest')">
+      <div class="em">🌲</div><h2>Тёмный лес</h2><p>10 уровней со светлячками</p>
+    </button>
+  </div>
+  <div class="center"><span class="bank-chip">🪙 Копилка кота: <span id="bank-menu">0</span></span></div>
+</div>
+
+<!-- ЭКРАН 2: УРОВНИ -->
+<div class="screen" id="scr-levels">
+  <div class="topbar">
+    <button class="back-btn" onclick="showScreen('scr-menu')">← Назад</button>
+    <h2 id="levels-title">Уровни</h2>
+  </div>
+  <div class="lv-grid" id="lv-grid"></div>
+</div>
+
+<!-- ЭКРАН 3: ИГРА -->
+<div class="screen" id="scr-game">
+  <div class="topbar">
+    <button class="back-btn" onclick="quitToLevels()">← Уровни</button>
+    <h2 id="game-title">Уровень 1</h2>
+  </div>
+  <div class="hud">
+    <span class="chip" id="chip-hearts">❤️❤️❤️</span>
+    <span class="chip" id="chip-coins">🪙 0/0</span>
+    <span class="chip" id="chip-time">⏱ 0:00</span>
+    <span class="chip" id="chip-steps">👣 0</span>
+  </div>
+  <div class="maze-wrap">
+    <div class="peek-cat bl" id="cat1">😹</div>
+    <div class="peek-cat tr" id="cat2">🙀</div>
+    <div class="peek-cat br" id="cat3">😂</div>
+    <div class="maze-panel"><div id="maze"></div></div>
+  </div>
+  <div class="dpad">
+    <button class="up" onclick="move(0,-1)">▲</button>
+    <button class="left" onclick="move(-1,0)">◀</button>
+    <button class="down" onclick="move(0,1)">▼</button>
+    <button class="right" onclick="move(1,0)">▶</button>
+  </div>
+  <p class="hint">Стрелки, WASD или свайпы — ведите кота к зелёной двери</p>
+  <div class="game-actions">
+    <button class="ghost-btn" onclick="startLevel(G.loc,G.idx)">🔄 Заново</button>
+  </div>
+</div>
+
+<!-- ПОБЕДА -->
+<div class="overlay" id="ov-win">
+  <div class="modal">
+    <div class="big">🎉</div>
+    <h2>Кот нашёл выход!</h2>
+    <div class="stats">
+      <span>⏱ <span id="w-time"></span></span>
+      <span>👣 <span id="w-steps"></span></span>
+      <span>🪙 <span id="w-coins"></span></span>
+    </div>
+    <button class="btn-main" id="w-next">Следующий уровень →</button>
+    <button class="btn-mid" onclick="startLevel(G.loc,G.idx)">🔄 Пройти заново</button>
+    <button class="btn-mid" onclick="quitToLevels()">📋 Все уровни</button>
+  </div>
+</div>
+
+<!-- ПРОИГРЫШ -->
+<div class="overlay" id="ov-lose">
+  <div class="modal">
+    <div class="big">😿</div>
+    <h2>Шипы победили...</h2>
+    <p>Все сердечки потрачены. Кот просит реванш!</p>
+    <button class="btn-main" onclick="startLevel(G.loc,G.idx)">🔄 Попробовать снова</button>
+    <button class="btn-mid" onclick="quitToLevels()">📋 Все уровни</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ---------- данные и сохранение ---------- */
+const LOC = {
+  sakura: { title:'🌸 Сакура', sizes:[9,9,11,11,13,13,15,15,17,19] },
+  forest: { title:'🌲 Тёмный лес', sizes:[11,11,13,13,15,15,17,17,19,21] }
+};
+const SKEY = 'mazeCatProgress_v3';
+function defaultStore(){
+  const d = { bank:0 };
+  for (const k of ['sakura','forest']) d[k] = { done:Array(10).fill(false), best:Array(10).fill(null) };
+  return d;
+}
+function loadStore(){
+  try {
+    const s = JSON.parse(localStorage.getItem(SKEY));
+    if (s && s.sakura && s.forest && Array.isArray(s.sakura.done)) return s;
+  } catch(e) {}
+  return defaultStore();
+}
+let store = loadStore();
+function saveStore(){ try{ localStorage.setItem(SKEY, JSON.stringify(store)); }catch(e){} }
+
+/* ---------- экраны ---------- */
+function showScreen(id){
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  document.body.classList.toggle('sakura', id==='scr-game' && G && G.loc==='sakura');
+  document.body.classList.toggle('forest', id==='scr-game' && G && G.loc==='forest');
+}
+
+/* ---------- выбор локации и уровней ---------- */
+function fmt(ms){
+  const s = Math.round(ms/1000);
+  return Math.floor(s/60) + ':' + String(s%60).padStart(2,'0');
+}
+function openLevels(loc){
+  document.getElementById('levels-title').textContent = LOC[loc].title;
+  const grid = document.getElementById('lv-grid');
+  grid.innerHTML = '';
+  for (let i = 0; i < 10; i++){
+    const unlocked = i === 0 || store[loc].done[i-1];
+    const b = document.createElement('button');
+    b.className = 'lv-card' + (unlocked ? '' : ' locked');
+    b.innerHTML = (unlocked ? (i+1) : '🔒') +
+      (store[loc].best[i] != null ? '<span class="best">' + fmt(store[loc].best[i]) + '</span>' : '') +
+      (store[loc].done[i] ? '<span class="done-mark">⭐</span>' : '');
+    if (unlocked) b.onclick = () => startLevel(loc, i);
+    grid.appendChild(b);
+  }
+  document.getElementById('bank-menu').textContent = store.bank;
+  showScreen('scr-levels');
+}
+function quitToLevels(){ stopTimer(); openLevels(G.loc); }
+
+/* ---------- генерация лабиринта ---------- */
+function genMaze(n){
+  const g = Array.from({length:n}, () => Array(n).fill(1));
+  const stack = [[1,1]];
+  g[1][1] = 0;
+  const dirs = [[0,2],[0,-2],[2,0],[-2,0]];
+  while (stack.length){
+    const [x,y] = stack[stack.length-1];
+    const opts = [];
+    for (const [dx,dy] of dirs){
+      const nx = x+dx, ny = y+dy;
+      if (nx>0 && nx<n-1 && ny>0 && ny<n-1 && g[ny][nx]===1) opts.push([dx,dy]);
+    }
+    if (!opts.length){ stack.pop(); continue; }
+    const [dx,dy] = opts[Math.floor(Math.random()*opts.length)];
+    g[y+dy/2][x+dx/2] = 0;
+    g[y+dy][x+dx] = 0;
+    stack.push([x+dx, y+dy]);
+  }
+  return g;
+}
+function pathToExit(g, n, exit){
+  const dist = Array.from({length:n}, () => Array(n).fill(-1));
+  const prev = {};
+  const q = [[1,1]]; dist[1][1] = 0;
+  const dirs = [[0,1],[0,-1],[1,0],[-1,0]];
+  while (q.length){
+    const [x,y] = q.shift();
+    for (const [dx,dy] of dirs){
+      const nx = x+dx, ny = y+dy;
+      if (nx>=0 && nx<n && ny>=0 && ny<n && g[ny][nx]===0 && dist[ny][nx]===-1){
+        dist[ny][nx] = dist[y][x]+1;
+        prev[nx+','+ny] = x+','+y;
+        q.push([nx,ny]);
+      }
+    }
+  }
+  const path = new Set();
+  let cur = exit[0]+','+exit[1];
+  while (cur){ path.add(cur); cur = prev[cur]; }
+  return path;
+}
+function farthestCell(g, n){
+  const dist = Array.from({length:n}, () => Array(n).fill(-1));
+  const q = [[1,1]]; dist[1][1] = 0;
+  let best = [1,1], bd = 0;
+  const dirs = [[0,1],[0,-1],[1,0],[-1,0]];
+  while (q.length){
+    const [x,y] = q.shift();
+    for (const [dx,dy] of dirs){
+      const nx = x+dx, ny = y+dy;
+      if (nx>=0 && nx<n && ny>=0 && ny<n && g[ny][nx]===0 && dist[ny][nx]===-1){
+        dist[ny][nx] = dist[y][x]+1;
+        if (dist[ny][nx] > bd){ bd = dist[ny][nx]; best = [nx,ny]; }
+        q.push([nx,ny]);
+      }
+    }
+  }
+  return best;
+}
+function shuffle(a){
+  for (let i = a.length-1; i > 0; i--){
+    const j = Math.floor(Math.random()*(i+1));
+    [a[i],a[j]] = [a[j],a[i]];
+  }
+  return a;
+}
+
+/* ---------- старт уровня ---------- */
+let G = null;
+function startLevel(loc, idx){
+  const n = LOC[loc].sizes[idx];
+  const g = genMaze(n);
+  const exit = farthestCell(g, n);
+  const safePath = pathToExit(g, n, exit);   /* путь кота к двери — шипы туда не ставим */
+
+  const open = [], openSafe = [];
+  for (let y = 1; y < n-1; y++)
+    for (let x = 1; x < n-1; x++)
+      if (g[y][x]===0 && !(x===1 && y===1) && !(x===exit[0] && y===exit[1]) && (x+y) > 5){
+        const key = x+','+y;
+        open.push([x,y]);
+        if (!safePath.has(key)) openSafe.push([x,y]);
+      }
+  shuffle(open);
+  shuffle(openSafe);
+
+  const coinN = Math.min(3 + idx, 8);
+  const spikeN = Math.min(2 + Math.floor(idx*1.2), 10);
+  const coins = new Set(), spikes = new Set();
+  const used = new Set(['1,1', exit.join(',')]);
+  function take(pool){
+    while (pool.length){
+      const c = pool.pop();
+      const key = c.join(',');
+      if (!used.has(key)){ used.add(key); return c; }
+    }
+    return null;
+  }
+  for (let i = 0; i < spikeN; i++){ const c = take(openSafe); if (c) spikes.add(c.join(',')); }
+  for (let i = 0; i < coinN; i++){ const c = take(open); if (c) coins.add(c.join(',')); }
+
+  G = { loc, idx, n, grid:g, px:1, py:1, exit, coins, spikes,
+        coinsTotal:coins.size, collected:0, hearts:3, steps:0,
+        start:Date.now(), timerId:null };
+  document.getElementById('game-title').textContent = LOC[loc].title + ' — уровень ' + (idx+1);
+  document.getElementById('ov-win').classList.remove('show');
+  document.getElementById('ov-lose').classList.remove('show');
+  document.body.classList.toggle('sakura', loc==='sakura');
+  document.body.classList.toggle('forest', loc==='forest');
+  makeAmbient();
+  renderMaze();
+  updateHUD();
+  showScreen('scr-game');
+  stopTimer();
+  G.timerId = setInterval(() => {
+    document.getElementById('chip-time').textContent = '⏱ ' + fmt(Date.now() - G.start);
+  }, 500);
+}
+function stopTimer(){ if (G && G.timerId){ clearInterval(G.timerId); G.timerId = null; } }
+
+/* ---------- отрисовка ---------- */
+let cellEls = null;
+function renderMaze(){
+  const n = G.n, maze = document.getElementById('maze');
+  const wrap = document.querySelector('.maze-wrap');
+  const avail = Math.min(wrap.parentElement.clientWidth - 32, 560);
+  const cs = Math.max(14, Math.min(34, Math.floor((avail - 20) / n)));
+  maze.style.gridTemplateColumns = 'repeat(' + n + ',' + cs + 'px)';
+  maze.innerHTML = '';
+  cellEls = [];
+  for (let y = 0; y < n; y++){
+    cellEls[y] = [];
+    for (let x = 0; x < n; x++){
+      const d = document.createElement('div');
+      d.className = 'cell ' + (G.grid[y][x]===1 ? 'wall' : 'floor');
+      d.style.width = cs + 'px'; d.style.height = cs + 'px';
+      maze.appendChild(d);
+      cellEls[y][x] = d;
+    }
+  }
+  cellEls[G.exit[1]][G.exit[0]].classList.add('exit');
+  coinsDraw(); spikesDraw();
+  cellEls[G.py][G.px].classList.add('player');
+  /* коты выглядывают только наружу, не перекрывая поле: подберём отступы по краю экрана */
+}
+function coinsDraw(){ for (const k of G.coins){ const [x,y] = k.split(',').map(Number); cellEls[y][x].classList.add('coin'); } }
+function spikesDraw(){ for (const k of G.spikes){ const [x,y] = k.split(',').map(Number); cellEls[y][x].classList.add('spike'); } }
+
+function updateHUD(){
+  document.getElementById('chip-hearts').textContent = '❤️'.repeat(G.hearts) + '🖤'.repeat(3-G.hearts);
+  document.getElementById('chip-coins').textContent = '🪙 ' + G.collected + '/' + G.coinsTotal;
+  document.getElementById('chip-steps').textContent = '👣 ' + G.steps;
+}
+
+/* ---------- движение ---------- */
+function move(dx, dy){
+  if (!G) return;
+  const nx = G.px + dx, ny = G.py + dy;
+  if (nx < 0 || ny < 0 || nx >= G.n || ny >= G.n) return;
+  if (G.grid[ny][nx] === 1) return;
+  cellEls[G.py][G.px].classList.remove('player');
+  G.px = nx; G.py = ny;
+  G.steps++;
+  const key = nx + ',' + ny;
+  const cell = cellEls[ny][nx];
+
+  if (G.coins.has(key)){
+    G.coins.delete(key);
+    cell.classList.remove('coin');
+    G.collected++;
+    store.bank++;
+  }
+  if (G.spikes.has(key)){
+    G.hearts--;
+    cell.classList.remove('hurt'); void cell.offsetWidth; cell.classList.add('hurt');
+    if (G.hearts <= 0){
+      cellEls[G.py][G.px].classList.add('player');
+      updateHUD();
+      stopTimer();
+      document.getElementById('ov-lose').classList.add('show');
+      return;
+    }
+    /* возвращаем кота на старт */
+    cellEls[ny][nx].classList.remove('player');
+    G.px = 1; G.py = 1;
+    cellEls[1][1].classList.add('player');
+    updateHUD();
+    return;
+  }
+  cell.classList.add('player');
+  updateHUD();
+  if (nx === G.exit[0] && ny === G.exit[1]) winLevel();
+}
+
+function winLevel(){
+  stopTimer();
+  const t = Date.now() - G.start;
+  const rec = store[G.loc];
+  if (!rec.done[G.idx]) rec.done[G.idx] = true;
+  if (rec.best[G.idx] == null || t < rec.best[G.idx]) rec.best[G.idx] = t;
+  saveStore();
+  document.getElementById('w-time').textContent = fmt(t);
+  document.getElementById('w-steps').textContent = G.steps;
+  document.getElementById('w-coins').textContent = G.collected + '/' + G.coinsTotal;
+  const btn = document.getElementById('w-next');
+  if (G.idx < 9){
+    btn.textContent = 'Следующий уровень →';
+    btn.onclick = () => startLevel(G.loc, G.idx + 1);
+  } else {
+    btn.textContent = 'Локация пройдена! К выбору уровней →';
+    btn.onclick = quitToLevels;
+  }
+  document.getElementById('ov-win').classList.add('show');
+}
+
+/* ---------- управление ---------- */
+const KEYMAP = {
+  ArrowUp:'0,-1', ArrowDown:'0,1', ArrowLeft:'-1,0', ArrowRight:'1,0',
+  w:'0,-1', s:'0,1', a:'-1,0', d:'1,0', 'ц':'0,-1', 'ы':'0,1', 'ф':'-1,0', 'в':'1,0'
+};
+document.addEventListener('keydown', e => {
+  const m = KEYMAP[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+  if (!m || !document.getElementById('scr-game').classList.contains('active')) return;
+  e.preventDefault();
+  const [dx,dy] = m.split(',').map(Number);
+  move(dx,dy);
+});
+/* свайпы */
+let ts = null;
+const mz = document.getElementById('maze');
+mz.addEventListener('touchstart', e => { ts = e.touches[0]; }, {passive:true});
+mz.addEventListener('touchend', e => {
+  if (!ts) return;
+  const t = e.changedTouches[0];
+  const dx = t.clientX - ts.clientX, dy = t.clientY - ts.clientY;
+  ts = null;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+  if (Math.abs(dx) > Math.abs(dy)) move(dx > 0 ? 1 : -1, 0);
+  else move(0, dy > 0 ? 1 : -1);
+}, {passive:true});
+
+/* ---------- фоновые частицы ---------- */
+function makeAmbient(){
+  const box = document.getElementById('ambient');
+  box.innerHTML = '';
+  const sakura = document.body.classList.contains('sakura');
+  const count = sakura ? 16 : 12;
+  for (let i = 0; i < count; i++){
+    const s = document.createElement('span');
+    const size = 6 + Math.random()*10;
+    s.style.width = s.style.height = size + 'px';
+    s.style.left = Math.random()*100 + '%';
+    s.style.top = Math.random()*100 + '%';
+    if (sakura){
+      s.style.animationDuration = (5 + Math.random()*7) + 's';
+      s.style.animationDelay = (-Math.random()*10) + 's';
+    } else {
+      s.style.animationDuration = (2.5 + Math.random()*3) + 's';
+      s.style.animationDelay = (-Math.random()*4) + 's';
+    }
+    box.appendChild(s);
+  }
+}
+makeAmbient();
+document.getElementById('bank-menu').textContent = store.bank;
+</script>
+</body>
+</html>
